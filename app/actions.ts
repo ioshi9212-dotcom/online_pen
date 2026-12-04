@@ -4,6 +4,7 @@ import { normalizeAvatarDataUrl } from "@/lib/avatarUpload";
 import { addBookingMark, canRememberBooking, CLIENT_REMEMBER_MARK } from "@/lib/bookingRemember";
 import { prisma } from "@/lib/prisma";
 import { formatPhone } from "@/lib/format";
+import { invalidRegistrationField } from "@/lib/registrationFields";
 import { syncPublicRegistration } from "@/lib/clientSync";
 import { requireClient, setClientCookie, setPendingCookie } from "@/lib/clientSession";
 import { notifyMaster } from "@/lib/pushNotifications";
@@ -16,12 +17,19 @@ import { redirect } from "next/navigation";
 const text = (form: FormData, key: string) => String(form.get(key) || "").trim();
 
 export async function registerClient(form: FormData) {
-  const phone = formatPhone(text(form, "phone"));
+  const fields = {
+    firstName: text(form, "firstName"),
+    lastName: text(form, "lastName"),
+    phone: text(form, "phone"),
+    birthDate: text(form, "birthDate")
+  };
+  const invalidField = invalidRegistrationField(fields);
+  if (invalidField) redirect(`/register?error=${invalidField}`);
+
+  const phone = formatPhone(fields.phone);
   if (!(await allowAuthAttempt("client", phone))) redirect("/login?error=rate");
-  let birthDate: Date;
-  try { birthDate = parseBirthDate(text(form, "birthDate")); } catch { redirect("/register?error=input"); }
-  if (!text(form, "firstName") || !text(form, "lastName") || phone.replace(/\D/g, "").length < 10) redirect("/register?error=input");
-  const result = await syncPublicRegistration({ firstName: text(form, "firstName"), lastName: text(form, "lastName"), phone, birthDate, notes: text(form, "comment") });
+  const birthDate = parseBirthDate(fields.birthDate);
+  const result = await syncPublicRegistration({ firstName: fields.firstName, lastName: fields.lastName, phone, birthDate, notes: text(form, "comment") });
   // Registration never authenticates or updates an existing client's birth date.
   if (result.mode === "existing") redirect("/login?known=1");
   await setPendingCookie(result.client.publicToken);
