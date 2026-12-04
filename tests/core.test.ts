@@ -66,6 +66,10 @@ test("business month includes the first day's midnight and 09:00 on a UTC server
 test("dates and times reject impossible values before database writes", () => {
   assert.equal(validDateKey("2026-02-31"), false);
   assert.equal(validDateKey("2028-02-29"), true);
+  // Registration birthdays must not depend on historical Asia/Vladivostok UTC offsets.
+  assert.equal(validDateKey("1991-10-15"), true);
+  assert.equal(validDateKey("1930-01-15"), true);
+  assert.equal(parseBirthDate("1991-10-15").toISOString().slice(0, 10), "1991-10-15");
   assert.equal(validTime("24:10"), false);
   assert.equal(validTime("09:30"), true);
   assert.throws(() => parseBirthDate("2099-01-01"));
