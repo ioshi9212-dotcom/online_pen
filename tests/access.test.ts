@@ -3,6 +3,7 @@ import test from "node:test";
 import { BookingError } from "../lib/bookings";
 import { loadModule } from "./load-module";
 import * as validation from "../lib/validation";
+import { invalidRegistrationField } from "../lib/registrationFields";
 import * as timezone from "../lib/timezone";
 import { sameOriginRequest } from "../lib/sameOrigin";
 import { NextResponse } from "next/server";
@@ -10,7 +11,7 @@ import { NextResponse } from "next/server";
 class Redirect extends Error { constructor(public target: string) { super(target); } }
 const navigation = { redirect: (target: string) => { throw new Redirect(target); } };
 function actionMocks(extra: Record<string, unknown> = {}) {
-  return { "@/lib/avatarUpload": {}, "@/lib/bookingRemember": {}, "@/lib/prisma": {}, "@/lib/format": { formatPhone: (value: string) => value }, "@/lib/clientSync": {}, "@/lib/clientSession": {}, "@/lib/authRateLimit": { allowAuthAttempt: async () => true }, "@/lib/pushNotifications":{notifyMaster:async()=>0}, "@/lib/validation": validation, "@/lib/bookings": {BookingError}, "next/cache": { revalidatePath: () => {} }, "next/navigation": navigation, ...extra };
+  return { "@/lib/avatarUpload": {}, "@/lib/bookingRemember": {}, "@/lib/prisma": {}, "@/lib/format": { formatPhone: (value: string) => value }, "@/lib/clientSync": {}, "@/lib/registrationFields": { invalidRegistrationField }, "@/lib/clientSession": {}, "@/lib/authRateLimit": { allowAuthAttempt: async () => true }, "@/lib/pushNotifications":{notifyMaster:async()=>0}, "@/lib/validation": validation, "@/lib/bookings": {BookingError}, "next/cache": { revalidatePath: () => {} }, "next/navigation": navigation, ...extra };
 }
 
 test("registration of an approved phone never issues a session", async () => {
@@ -20,6 +21,24 @@ test("registration of an approved phone never issues a session", async () => {
   for (const [key,value] of Object.entries({firstName:"Test",lastName:"Client",phone:"79990000001",birthDate:"2000-01-01"})) form.set(key,value);
   await assert.rejects(action.registerClient(form), (error: unknown) => error instanceof Redirect && error.target === "/login?known=1");
   assert.equal(sessions, 0);
+});
+
+test("registration identifies the actual invalid field before writing any data", async () => {
+  let writes = 0;
+  const action = loadModule("app/actions.ts", actionMocks({
+    "@/lib/clientSync": { syncPublicRegistration: async () => { writes++; throw new Error("Should not write an invalid form"); } }
+  }));
+  const form = new FormData();
+  for (const [key,value] of Object.entries({firstName:"Тест",lastName:"Клиент",phone:"+7 999 111-22-33",birthDate:"2000-01-01"}))
+    form.set(key,value);
+  form.set("phone", "123");
+  await assert.rejects(action.registerClient(form),
+    (error: unknown) => error instanceof Redirect && error.target === "/register?error=phone");
+  form.set("phone", "+7 999 111-22-33");
+  form.set("birthDate", "2020-02-30");
+  await assert.rejects(action.registerClient(form),
+    (error: unknown) => error instanceof Redirect && error.target === "/register?error=birthDate");
+  assert.equal(writes,0);
 });
 
 test("a booking action uses the cookie client rather than a submitted token", async () => {
