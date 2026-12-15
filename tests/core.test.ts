@@ -4,6 +4,7 @@ import { signSession, readSession } from "../lib/signedSession";
 import { hashPassword, matchesPassword } from "../lib/adminPassword";
 import { consumeBucket } from "../lib/rateLimit";
 import { fitsWindow } from "../lib/availability";
+import { publishedWindowFitsDay } from "../lib/publishedWindow";
 import { splitClientBookings } from "../lib/clientBookingViews";
 import { createDecipheriv, createECDH, createHmac, hkdfSync, createPublicKey, verify, randomBytes } from "node:crypto";
 import { encryptPushPayload, safePushEndpoint, validatePushSubscription, vapidAuthorization } from "../lib/webPush";
@@ -53,6 +54,18 @@ test("service duration includes preceding bookings, blocks and workday end", () 
   assert.equal(fitsWindow(start, 150, busy), false);
   assert.equal(fitsWindow(new Date("2030-11-01T06:00:00Z"), 30, busy), false);
   assert.equal(fitsWindow(start, 120, [], new Date("2030-11-01T05:00:00Z")), false);
+});
+
+test("published 19:00 window can fit a 150 minute service past ordinary 20:00 closing", () => {
+  const start = businessDateTimeFromKeyAndTime("2026-12-24", "19:00");
+  const end = businessDateTimeFromKeyAndTime("2026-12-24", "21:30");
+  const day = { isWorkingDay: true, startTime: "09:00", endTime: "20:00" };
+  assert.equal(publishedWindowFitsDay(start, end, day), true);
+  assert.equal(fitsWindow(start, 150, []), true);
+  assert.equal(publishedWindowFitsDay(businessDateTimeFromKeyAndTime("2026-12-24", "20:00"), end, day), false);
+  assert.equal(publishedWindowFitsDay(start, end, {...day, isWorkingDay: false}), false);
+  assert.equal(publishedWindowFitsDay(start, businessDateTimeFromKeyAndTime("2026-12-25", "00:30"), day), false);
+  assert.equal(fitsWindow(start, 150, [{startAt: businessDateTimeFromKeyAndTime("2026-12-24", "20:00"), endAt: businessDateTimeFromKeyAndTime("2026-12-24", "21:00")}]), false);
 });
 
 test("business month includes the first day's midnight and 09:00 on a UTC server", () => {
