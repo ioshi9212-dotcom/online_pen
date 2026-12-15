@@ -4,7 +4,7 @@ import { scheduleTransaction, type ScheduleTx } from "@/lib/scheduleTransaction"
 import { getOnlineBookingMinStart } from "@/lib/onlineBookingCutoff";
 import { getEffectiveDay } from "@/lib/schedule";
 import { publishedWindowFitsDay } from "@/lib/publishedWindow";
-import { businessDateKey, businessDateFromKey, businessDateTimeFromKeyAndTime, addBusinessDays } from "@/lib/timezone";
+import { businessDateKey, businessDateFromKey, addBusinessDays } from "@/lib/timezone";
 
 export class BookingError extends Error {}
 
