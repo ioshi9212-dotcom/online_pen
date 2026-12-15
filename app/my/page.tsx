@@ -1,5 +1,6 @@
 import { getEffectiveDay } from "@/lib/schedule";
 import { fitsWindow } from "@/lib/availability";
+import { publishedWindowFitsDay } from "@/lib/publishedWindow";
 import SubmitButton from "@/app/SubmitButton";
 import { cancelClientBooking, cancelWaitlistEntry, joinWaitlist, rememberClientBooking } from "@/app/actions";
 import ClientBookingPicker from "@/app/ClientBookingPicker";
@@ -11,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 import { rub } from "@/lib/format";
 import { getClientCookie } from "@/lib/clientSession";
 import { splitClientBookings } from "@/lib/clientBookingViews";
-import { businessDateKey, businessDateFromKey, businessDateTimeFromKeyAndTime, formatInBusinessTime } from "@/lib/timezone";
+import { businessDateKey, businessDateFromKey, formatInBusinessTime } from "@/lib/timezone";
 import { redirect } from "next/navigation";
 import styles from "./my-page-compact.module.css";
 
@@ -152,11 +153,24 @@ export default async function MyPage({ searchParams: searchParamsPromise }: { se
   ]);
   const windows = onlineWindows.map((window) => {
     const day = getEffectiveDay(window.startAt, rules, overrides);
-    const key = businessDateKey(window.startAt);
-    const until = businessDateTimeFromKeyAndTime(key, day.endTime);
-    const availableServiceIds = day.isWorkingDay && window.startAt >= businessDateTimeFromKeyAndTime(key, day.startTime)
-      ? bookableServices.filter((service) => fitsWindow(window.startAt, service.durationMinutes, [...busyBookings, ...blockedSlots], until)).map((service) => service.id) : [];
-    return { id: window.id, startAt: window.startAt.toISOString(), busy: availableServiceIds.length === 0, availableServiceIds };
+    const busyIntervals = [...busyBookings, ...blockedSlots];
+    const availableServiceIds = bookableServices.filter((service) =>
+      publishedWindowFitsDay(
+        window.startAt,
+        new Date(window.startAt.getTime() + service.durationMinutes * 60_000),
+        day
+      ) && fitsWindow(window.startAt, service.durationMinutes, busyIntervals)
+    ).map((service) => service.id);
+    // The slot might be unavailable for an unrelated reason (closed day,
+    // service too long, no online services). Do not label it as "occupied".
+    const occupiedAtStart = busyIntervals.some((item) => item.startAt <= window.startAt && item.endAt > window.startAt);
+    return {
+      id: window.id,
+      startAt: window.startAt.toISOString(),
+      busy: availableServiceIds.length === 0,
+      busyLabel: occupiedAtStart ? "Занято" : "Недоступно",
+      availableServiceIds
+    };
   });
 
   const firstFreeWindow = windows.find((window) => !window.busy);

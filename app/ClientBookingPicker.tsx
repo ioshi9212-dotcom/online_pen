@@ -10,6 +10,7 @@ type WindowItem = {
   id: string;
   startAt: string;
   busy: boolean;
+  busyLabel: string;
   availableServiceIds: string[];
 };
 
@@ -190,7 +191,7 @@ export default function ClientBookingPicker({ rescheduleId, todayDate, client, w
           </div>
           <div className="calendar-legend">
             <span><i className="legend-dot blue-dot" /> свободно</span>
-            <span><i className="legend-dot gray-dot" /> занято</span>
+            <span><i className="legend-dot gray-dot" /> недоступно</span>
           </div>
           <div className="calendar-head">{["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"].map((day) => <span key={day}>{day}</span>)}</div>
           <div className="calendar-grid">
@@ -220,7 +221,7 @@ export default function ClientBookingPicker({ rescheduleId, todayDate, client, w
         <article className="selected-day-card card booking-step-card" id="selected-day">
           <p className="muted">Выбранная дата</p>
           <h2>{fmtDate(`${selectedDateKey}T00:00:00`)}</h2>
-          <p>Свободно: {selectedFreeCount} · Занято: {selectedBusyCount}</p>
+          <p>Свободно: {selectedFreeCount} · Недоступно: {selectedBusyCount}</p>
 
           <div className="booking-step-panel">
               <div className="flow-step-title"><span>Шаг 1 из 2</span><h3>Выберите время</h3></div>
@@ -229,7 +230,7 @@ export default function ClientBookingPicker({ rescheduleId, todayDate, client, w
                 {selectedWindows.map((window) => {
                   const active = selectedTime === window.startAt;
                   return window.busy ? (
-                    <span key={window.id} className="time-btn busy" aria-disabled="true"><b>{fmtTime(window.startAt)}</b><span>Занято</span></span>
+                    <span key={window.id} className="time-btn busy" aria-disabled="true"><b>{fmtTime(window.startAt)}</b><span>{window.busyLabel}</span></span>
                   ) : (
                     <button key={window.id} type="button" className={active ? "time-btn free active" : "time-btn free"} aria-pressed={active} onClick={() => chooseWindow(window)}>
                       <b>{fmtTime(window.startAt)}</b><span>Свободно</span>
