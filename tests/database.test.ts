@@ -47,6 +47,27 @@ describe("real PostgreSQL transactions", { skip: !testUrl, concurrency: false },
     assert.equal((await prisma.booking.findFirstOrThrow()).finalPrice,2000);
   });
 
+  test("published 19:00 slot allows 150 minutes beyond 20:00 close and restores after cancellation", async () => {
+    await prisma.service.update({ where: { id: service.id }, data: { durationMinutes: 150 } });
+    await prisma.onlineWindow.create({ data: { startAt: at("19:00") } });
+    const booked = await bookings.bookOnline({ clientId: client.id, serviceId: service.id, startAt: at("19:00"), comment: "" });
+    assert.equal(booked.endAt.toISOString(), at("21:30").toISOString());
+    assert.equal(await prisma.onlineWindow.count({ where: { startAt: at("19:00") } }), 0);
+    assert.equal(await bookings.cancelOnlineBooking(client.id, booked.id), true);
+    assert.equal(await prisma.onlineWindow.count({ where: { startAt: at("19:00") } }), 1);
+  });
+
+  test("published evening slot still refuses conflicts and closed days", async () => {
+    await prisma.service.update({ where: { id: service.id }, data: { durationMinutes: 150 } });
+    await prisma.onlineWindow.create({ data: { startAt: at("19:00") } });
+    await prisma.blockedSlot.create({ data: { startAt: at("20:00"), endAt: at("21:00"), reason: "Перерыв" } });
+    await assert.rejects(bookings.bookOnline({ clientId: client.id, serviceId: service.id, startAt: at("19:00"), comment: "" }));
+    await prisma.blockedSlot.deleteMany();
+    await prisma.dayOverride.create({ data: { date: businessDateFromKey(date), kind: "DAY_OFF" } });
+    await assert.rejects(bookings.bookOnline({ clientId: client.id, serviceId: service.id, startAt: at("19:00"), comment: "" }));
+    assert.equal(await prisma.onlineWindow.count({ where: { startAt: at("19:00") } }), 1);
+  });
+
   test("online and manual paths share the same interval lock", async () => {
     await prisma.onlineWindow.create({data:{startAt:at("12:00")}});
     const result = await Promise.allSettled([manual(at("12:00")),bookings.bookOnline({clientId:client.id,serviceId:service.id,startAt:at("12:00"),comment:""})]);
