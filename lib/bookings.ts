@@ -3,6 +3,7 @@ import { getBookingConflictReasons, isActiveBookingStatus } from "@/lib/bookingC
 import { scheduleTransaction, type ScheduleTx } from "@/lib/scheduleTransaction";
 import { getOnlineBookingMinStart } from "@/lib/onlineBookingCutoff";
 import { getEffectiveDay } from "@/lib/schedule";
+import { publishedWindowFitsDay } from "@/lib/publishedWindow";
 import { businessDateKey, businessDateFromKey, businessDateTimeFromKeyAndTime, addBusinessDays } from "@/lib/timezone";
 
 export class BookingError extends Error {}
@@ -25,7 +26,7 @@ export async function restoreWindow(tx: ScheduleTx, booking: { id: string; start
   const key = businessDateKey(booking.startAt);
   const [rules, overrides] = await Promise.all([tx.scheduleRule.findMany(), tx.dayOverride.findMany({ where: { date: { gte: businessDateFromKey(key), lt: businessDateFromKey(addBusinessDays(key, 1)) } } })]);
   const day = getEffectiveDay(booking.startAt, rules, overrides);
-  if (!day.isWorkingDay || booking.startAt < businessDateTimeFromKeyAndTime(key, day.startTime) || booking.endAt > businessDateTimeFromKeyAndTime(key, day.endTime)) return;
+  if (!publishedWindowFitsDay(booking.startAt, booking.endAt, day)) return;
   if ((await getBookingConflictReasons({ startAt: booking.startAt, endAt: booking.endAt, ignoreBookingId: booking.id }, tx)).length) return;
   await tx.onlineWindow.upsert({ where: { startAt: booking.startAt }, create: { startAt: booking.startAt, note: "Освободилось после отмены или переноса" }, update: {} });
 }
@@ -109,7 +110,7 @@ export async function bookOnline(input: { clientId: string; serviceId: string; s
     const key = businessDateKey(input.startAt);
     const [rules, overrides] = await Promise.all([tx.scheduleRule.findMany(), tx.dayOverride.findMany({ where: { date: { gte: businessDateFromKey(key), lt: businessDateFromKey(addBusinessDays(key, 1)) } } })]);
     const day = getEffectiveDay(input.startAt, rules, overrides);
-    if (!day.isWorkingDay || input.startAt < businessDateTimeFromKeyAndTime(key, day.startTime) || endAt > businessDateTimeFromKeyAndTime(key, day.endTime)) throw new BookingError("WINDOW_BUSY");
+    if (!publishedWindowFitsDay(input.startAt, endAt, day)) throw new BookingError("WINDOW_BUSY");
     await ensureFree(tx, input.startAt, endAt, old?.id);
     const booking = await tx.booking.create({ data: {
       clientId: client.id, serviceId: service.id, startAt: input.startAt, endAt,
